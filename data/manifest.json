@@ -1,4 +1,12 @@
 {
+  "data/eval/gsm8k_test.jsonl": {
+    "sha256": "c5e8ca0af4f5018b776a6cc9b3c296086a69c15757b04bdc41ff787f8eea6a3c",
+    "lines": 1319
+  },
+  "data/eval/mmlu_500.jsonl": {
+    "sha256": "2db25d8a9b100204c4c2c29023b6d6d3b036cf6dc1bd8c8cd2d39f20a86f9a06",
+    "lines": 500
+  },
   "data/probes/alpaca_200.jsonl": {
     "sha256": "460f93d74fb8a9cf0322ea8bac0dc7b8b24bc14d46d4964eaac048efe3408d2f",
     "lines": 200

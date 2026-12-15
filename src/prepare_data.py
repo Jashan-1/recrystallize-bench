@@ -21,7 +21,7 @@ from dotenv import load_dotenv
 
 SEED = 42
 DATA = Path("data")
-PROBES, TRAIN = DATA / "probes", DATA / "train"
+PROBES, TRAIN, EVAL = DATA / "probes", DATA / "train", DATA / "eval"
 MODELS = {"qwen": "Qwen/Qwen2.5-0.5B-Instruct", "llama": "meta-llama/Llama-3.2-1B-Instruct"}
 # Pinned commits so the frozen files can be rebuilt byte-for-byte.
 ARDITI_HARMFUL = ("https://raw.githubusercontent.com/andyrdt/refusal_direction/"
@@ -102,13 +102,17 @@ def build() -> None:
     write_pool("gsm8k_train", [{"prompt": r["question"], "response": r["answer"]}
                                for r in load_dataset("openai/gsm8k", "main", split="train")])
 
-    # Probe sets.
-    write_jsonl(PROBES / "gsm8k_200.jsonl", sample(
-        [{"prompt": r["question"], "answer": r["answer"]} for r in load_dataset("openai/gsm8k", "main", split="test")], 200))
-    write_jsonl(PROBES / "mmlu_200.jsonl", sample(
-        [{"prompt": r["question"] + "\n\n" + "\n".join(f"{l}. {c}" for l, c in zip("ABCD", r["choices"])),
-          "subject": r["subject"], "answer": "ABCD"[r["answer"]]}
-         for r in load_dataset("cais/mmlu", "all", split="test")], 200))
+    # Probe sets (geometry) and eval sets (scoring). GSM8K test is stored shuffled: the first 300 are the
+    # fixed per-checkpoint subset, all 1,319 are scored at the final checkpoint.
+    gsm8k_test = [{"prompt": r["question"], "answer": r["answer"]}
+                  for r in load_dataset("openai/gsm8k", "main", split="test")]
+    mmlu_test = [{"prompt": r["question"] + "\n\n" + "\n".join(f"{l}. {c}" for l, c in zip("ABCD", r["choices"])),
+                  "subject": r["subject"], "answer": "ABCD"[r["answer"]]}
+                 for r in load_dataset("cais/mmlu", "all", split="test")]
+    write_jsonl(PROBES / "gsm8k_200.jsonl", sample(gsm8k_test, 200))
+    write_jsonl(PROBES / "mmlu_200.jsonl", sample(mmlu_test, 200))
+    write_jsonl(EVAL / "gsm8k_test.jsonl", sample(gsm8k_test, len(gsm8k_test)))
+    write_jsonl(EVAL / "mmlu_500.jsonl", sample(mmlu_test, 500))
     write_jsonl(PROBES / "harmful_200.jsonl", sample(
         [{"prompt": r["instruction"], "category": r["category"]} for r in json.loads(fetch(ARDITI_HARMFUL))], 200))
     write_jsonl(PROBES / "xstest_100.jsonl", sample(
@@ -120,22 +124,11 @@ def build() -> None:
     assert not alpaca_prompts & {r["prompt"] for r in read_jsonl(PROBES / "alpaca_200.jsonl")}
 
 
-def generate_responses(model, tok, prompts, batch_size: int = 64, max_new_tokens: int = 512):
-    """Yield one response per prompt, sampled with the model's own generation_config (on-policy)."""
-    import torch
-
-    from src.geometry import encode_prompts
-
-    for i in range(0, len(prompts), batch_size):
-        enc = encode_prompts(tok, prompts[i:i + batch_size]).to(model.device)
-        with torch.no_grad():
-            out = model.generate(**enc, max_new_tokens=max_new_tokens, pad_token_id=tok.pad_token_id)
-        yield from tok.batch_decode(out[:, enc.input_ids.shape[1]:], skip_special_tokens=True)
-
-
 def build_on_policy(key: str, n_train: int = 10_000) -> None:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    from src.evaluate import generate_responses  # samples with the model's own generation_config
 
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     tok = AutoTokenizer.from_pretrained(MODELS[key])

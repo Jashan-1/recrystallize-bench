@@ -33,10 +33,12 @@ def layer_type_groups(model, layers) -> dict[str, list[int]]:
 
 def render_chat(tok, prompt: str) -> str:
     msgs = [{"role": "user", "content": prompt}]
+    # Llama-3.2's template inserts today's date unless date_string is set; pin it to the template default.
+    kw = dict(tokenize=False, add_generation_prompt=True, date_string="26 Jul 2024")
     try:
-        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+        return tok.apply_chat_template(msgs, enable_thinking=False, **kw)
     except TypeError:
-        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+        return tok.apply_chat_template(msgs, **kw)
 
 
 def encode_prompts(tok, prompts, max_length: int = 512):

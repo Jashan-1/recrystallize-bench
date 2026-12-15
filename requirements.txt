@@ -4,3 +4,4 @@ transformers
 pytest
 datasets
 python-dotenv
+accelerate
