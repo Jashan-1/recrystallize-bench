@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Training pools: rebuilt deterministically by src/prepare_data.py, hashes in data/manifest.json
+data/train/
