@@ -8,3 +8,5 @@ accelerate
 peft
 pyyaml
 bitsandbytes; sys_platform == "linux"
+pandas
+matplotlib
