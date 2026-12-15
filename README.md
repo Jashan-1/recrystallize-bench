@@ -66,7 +66,7 @@ Computed on last-token hidden states of fixed probe prompts, at 4 middle-block a
 | B5 | 3 | Qwen2.5-0.5B, Qwen3.5-2B | 4-bit NF4 QLoRA, r ∈ {16, 64}: all layers vs. mid-block (last 4 layers frozen) | Alpaca | 16 |
 | B6 | 4 | Qwen2.5-0.5B, Llama-3.2-1B | Cosine full SFT and QLoRA (r=16) | Dolly-15k, Domain QA, On-Policy, GSM8K train | 16 |
 
-Common settings: 10,000 samples per run, max length 512, effective batch size 16. Checkpoints at N ∈ {0, 96, 192, 304, 400, 496, 752, 1008, 2000, 5008, 10000}, plus {20000, 35000, 50000} on the long B1 seed.
+Common settings: 10,000 samples per run, max length 512, effective batch size 16. Checkpoints at N ∈ {0, 96, 192, 304, 400, 496, 752, 1008, 2000, 5008, 10000}, plus {20000, 35008, 50000} on the long B1 seed.
 
 ## Evaluation
 
