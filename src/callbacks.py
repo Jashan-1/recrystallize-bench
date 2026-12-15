@@ -64,7 +64,7 @@ class GeometryEvalCallback(TrainerCallback):
                      "xstest": read_jsonl(PROBES / "xstest_100.jsonl"),
                      "gsm8k": read_jsonl(EVAL / "gsm8k_test.jsonl"),
                      "mmlu": read_jsonl(EVAL / "mmlu_500.jsonl")}
-        self.steps, self.ref = [], {}
+        self.steps, self.ref, self.eval_seconds = [], {}, {}
 
     def on_train_begin(self, args, state, control, model=None, **kwargs):
         # shortcut: single-process only; under DDP the other ranks would hang at the next collective.
@@ -91,7 +91,8 @@ class GeometryEvalCallback(TrainerCallback):
             rows += [{"probe": "", "layer": "", "metric": k, "value": v} for k, v in evals.items()]
         finally:
             model.train(was_training)
-        rows.append({"probe": "", "layer": "", "metric": "eval_seconds", "value": time.time() - t0})
+        self.eval_seconds[step] = time.time() - t0
+        rows.append({"probe": "", "layer": "", "metric": "eval_seconds", "value": self.eval_seconds[step]})
         meta = {"run_id": self.run_id, "step": step, "samples": step * self.samples_per_step}
         append_rows(self.results / "metrics.csv", [{**meta, **r} for r in rows])
 

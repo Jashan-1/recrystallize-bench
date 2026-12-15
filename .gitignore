@@ -224,3 +224,8 @@ __marimo__/
 
 # Training pools: rebuilt deterministically by src/prepare_data.py, hashes in data/manifest.json
 data/train/
+
+# Run outputs: raw hidden states and Trainer dirs are large; metrics.csv and runs.jsonl are kept
+results/raw_states/
+results/trainer/
+results/dry_run/

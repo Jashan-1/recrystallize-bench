@@ -5,3 +5,6 @@ pytest
 datasets
 python-dotenv
 accelerate
+peft
+pyyaml
+bitsandbytes; sys_platform == "linux"
