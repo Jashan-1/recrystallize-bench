@@ -10,6 +10,7 @@ import csv
 import itertools
 import json
 import math
+import shutil
 import time
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import yaml
 from dotenv import load_dotenv
 from transformers import (AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer,
                           DataCollatorForSeq2Seq, Trainer, TrainingArguments, set_seed)
+from transformers.trainer_utils import get_last_checkpoint
 
 from src.callbacks import GeometryEvalCallback, append_rows, checkpoint_steps
 from src.evaluate import heldout_nll, tokenize_example
@@ -141,25 +143,32 @@ def train(run_id: str, run: dict, runs: dict, dry_run: bool, fast_eval: bool) ->
     rows = read_jsonl(TRAIN / f"{dataset_name(run)}.jsonl")[:max_steps * run["batch_size"]]
     data = [dict(zip(("input_ids", "labels"), tokenize_example(tok, r["prompt"], r["response"], run["max_length"])))
             for r in rows]
-    cb = GeometryEvalCallback(tok, run_id, dataset_name(run), run["batch_size"], fast_eval, results)
+    out_dir = results / "trainer" / run_id
+    resume = get_last_checkpoint(str(out_dir)) if out_dir.is_dir() and not dry_run else None
+    if resume:
+        print(f"{run_id}: resuming from {resume}")
+    cb = GeometryEvalCallback(tok, run_id, dataset_name(run), run["batch_size"], fast_eval, results,
+                              resume=resume is not None)
     nll_only = run["eval"] == "nll_final"  # LR-sweep runs: only the final held-out NLL is used, to pick the LR
     schedule, schedule_kw = SCHEDULES[run["schedule"]]
     cuda = torch.cuda.is_available()
     args = TrainingArguments(
-        output_dir=str(results / "trainer" / run_id), max_steps=max_steps,
+        output_dir=str(out_dir), max_steps=max_steps,
         per_device_train_batch_size=run["micro_batch_size"], gradient_accumulation_steps=accum,
         learning_rate=run["lr"], lr_scheduler_type=schedule, lr_scheduler_kwargs=schedule_kw,
         warmup_steps=run["warmup_steps"], optim=run["optim"], weight_decay=0.0,
         bf16=cuda and NATIVE_BF16, fp16=cuda and not NATIVE_BF16,
         gradient_checkpointing=run["gradient_checkpointing"] and run["method"] != "qlora",
         gradient_checkpointing_kwargs={"use_reentrant": False},
-        seed=run["seed"], data_seed=run["seed"], logging_steps=25, save_strategy="no", report_to=[])
+        seed=run["seed"], data_seed=run["seed"], logging_steps=25, report_to=[],
+        save_strategy="no")  # mid-run saves are requested by the callback at SAVE_STEPS
 
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
     Trainer(model=model, args=args, train_dataset=data, callbacks=[] if nll_only else [cb],
-            data_collator=DataCollatorForSeq2Seq(tok, padding=True, label_pad_token_id=-100)).train()
+            data_collator=DataCollatorForSeq2Seq(tok, padding=True, label_pad_token_id=-100)).train(
+        resume_from_checkpoint=resume)
     if nll_only:
         t1 = time.time()
         model.eval()
@@ -181,6 +190,7 @@ def train(run_id: str, run: dict, runs: dict, dry_run: bool, fast_eval: bool) ->
         steps = math.ceil(run["samples"] / run["batch_size"])
         summary["estimated_full_run_minutes"] = round(
             (summary["train_seconds_per_step"] * steps + e[6] * (len(checkpoint_steps(steps)) - 1) + e[12]) / 60, 1)
+    shutil.rmtree(out_dir, ignore_errors=True)  # saves only exist to survive a disconnect
     with (results / "runs.jsonl").open("a") as f:
         f.write(json.dumps(summary) + "\n")
     print(json.dumps(summary, indent=2))

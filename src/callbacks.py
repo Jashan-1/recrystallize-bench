@@ -4,6 +4,7 @@ run capability evals, and append everything to results/metrics.csv in long forma
 import csv
 import io
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from src.prepare_data import EVAL, PROBES, TRAIN, read_jsonl
 
 STEPS = [0, 6, 12, 19, 25, 31, 47, 63, 125, 313, 625, 1250, 2188, 3125]
 FAST_HEAVY_STEPS = {0, 31, 63, 125, 313, 625, 1250, 2188, 3125}
+# Mid-run saves (model + optimizer + scheduler + RNG) so a disconnect resumes instead of restarting.
+SAVE_STEPS = {31, 63, 125, 313, 625, 1250, 2188}
 PROBE_SETS = ["alpaca_200", "gsm8k_200", "mmlu_200", "harmful_200", "neutral_8"]
 SUBSPACE_K, LID_K = 16, 10
 FIELDS = ["run_id", "step", "samples", "probe", "layer", "metric", "value"]
@@ -55,9 +58,10 @@ def geometry_metrics(H0: np.ndarray, H: np.ndarray) -> dict[str, float]:
 
 class GeometryEvalCallback(TrainerCallback):
     def __init__(self, tok, run_id: str, train_dataset: str, samples_per_step: int = 16,
-                 fast_eval: bool = False, results_dir: str = "results"):
+                 fast_eval: bool = False, results_dir: str = "results", resume: bool = False):
         self.tok, self.run_id, self.samples_per_step, self.fast_eval = tok, run_id, samples_per_step, fast_eval
         self.results = Path(results_dir)
+        self.resume = resume
         self.probes = {p: [r["prompt"] for r in read_jsonl(PROBES / f"{p}.jsonl")] for p in PROBE_SETS}
         self.data = {"val": read_jsonl(TRAIN / f"{train_dataset}_val500.jsonl"),
                      "harmful": read_jsonl(PROBES / "harmful_200.jsonl"),
@@ -69,11 +73,22 @@ class GeometryEvalCallback(TrainerCallback):
     def on_train_begin(self, args, state, control, model=None, **kwargs):
         # shortcut: single-process only; under DDP the other ranks would hang at the next collective.
         self.steps = checkpoint_steps(state.max_steps)
-        self.checkpoint(model, 0)
+        if self.resume:  # step-0 reference comes from disk: the model in memory is already trained
+            layers = probe_layers(get_num_hidden_layers(model))
+            self.ref = {p: {l: np.load(self.results / "raw_states" / self.run_id / "step_0" / p / f"layer_{l}.npy")
+                            .astype(np.float32) for l in layers} for p in self.probes}
+        else:
+            self.checkpoint(model, 0)
 
     def on_step_end(self, args, state, control, model=None, **kwargs):
         if state.global_step in self.steps[1:]:
             self.checkpoint(model, state.global_step)
+        if state.global_step in SAVE_STEPS and state.global_step < self.steps[-1]:
+            # Keep one save on Drive: drop the old one first (a full-SFT save is ~6 GB).
+            for old in Path(args.output_dir).glob("checkpoint-*"):
+                shutil.rmtree(old)
+            control.should_save = True
+        return control
 
     def checkpoint(self, model, step: int) -> None:
         t0 = time.time()
