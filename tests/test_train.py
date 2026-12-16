@@ -4,7 +4,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from src.train import expand, lora_targets
+from src.callbacks import append_rows
+from src.train import expand, lora_targets, tuned_lr
 
 RUNS = expand(yaml.safe_load(Path("configs/experiments.yaml").read_text()))
 
@@ -39,3 +40,14 @@ def test_lora_targets_text_only_and_midblock(model_id):
     assert not any(f"layers.{i}." in t for t in mid_t for i in range(20, 24))
     assert any("layers.19." in t for t in mid_t)
     assert len(mid_t) == len(all_t) * 20 // 24  # every layer has the same set of linears
+
+
+def test_tuned_lr_picks_lowest_final_nll(tmp_path):
+    sweep = {rid: r for rid, r in RUNS.items() if r["block"] == "B4_sweep" and r["method"] == "lora" and r["rank"] == 4}
+    nll = {5e-5: 1.9, 1e-4: 1.7, 2e-4: 1.8}
+    rows = [{"run_id": rid, "step": 63, "samples": 1008, "probe": "", "layer": "", "metric": "nll", "value": nll[r["lr"]]}
+            for rid, r in sweep.items()]
+    append_rows(tmp_path / "metrics.csv", rows)
+    target = next(r for r in RUNS.values() if r["block"] == "B4" and r["method"] == "lora" and r["rank"] == 4)
+    assert tuned_lr(target, RUNS, tmp_path) == 1e-4
+    assert all(r["eval"] == "nll_final" for r in sweep.values()) and target["eval"] == "full"

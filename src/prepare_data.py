@@ -129,10 +129,11 @@ def build_on_policy(key: str, n_train: int = 10_000) -> None:
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     from src.evaluate import generate_responses  # samples with the model's own generation_config
+    from src.train import HALF  # fp16 on GPUs without native bf16 (T4)
 
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     tok = AutoTokenizer.from_pretrained(MODELS[key])
-    model = AutoModelForCausalLM.from_pretrained(MODELS[key], dtype=torch.bfloat16).to(device).eval()
+    model = AutoModelForCausalLM.from_pretrained(MODELS[key], dtype=HALF).to(device).eval()
     torch.manual_seed(SEED)
     for src, dst, n in [("alpaca_val500", f"on_policy_{key}_val500", None), ("alpaca", f"on_policy_{key}", n_train)]:
         prompts = [r["prompt"] for r in read_jsonl(TRAIN / f"{src}.jsonl")][:n]

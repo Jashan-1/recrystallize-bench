@@ -23,6 +23,7 @@ defaults:
   rank: null
   alpha_per_rank: 2         # lora_alpha = 2r for LoRA and rsLoRA; rsLoRA then scales by alpha/sqrt(r)
   layers: all               # all | midblock (no adapters on the last 4 LM layers)
+  eval: full                # full | nll_final (held-out NLL at the last step only; LR sweeps)
 
 blocks:
   B1:                       # RQ1 replication, Hu's exact setup
@@ -46,7 +47,7 @@ blocks:
     seeds: [0, 1]
 
   B4_sweep:                 # RQ3 per-rank LR tuning at N=1,008
-    base: {model: qwen2.5-0.5b, samples: 1000}
+    base: {model: qwen2.5-0.5b, samples: 1000, eval: nll_final}
     grid:
       method: [lora, rslora]
       rank: [4, 16, 64, 256]

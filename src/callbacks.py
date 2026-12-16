@@ -101,7 +101,8 @@ class GeometryEvalCallback(TrainerCallback):
             d = self.results / "raw_states" / self.run_id / f"step_{step}" / probe
             d.mkdir(parents=True, exist_ok=True)
             for l, H in by_layer.items():
-                np.save(d / f"layer_{l}.npy", H)
+                # float16 halves disk use; keep float32 only if a value would overflow float16.
+                np.save(d / f"layer_{l}.npy", H.astype(np.float16) if np.abs(H).max() < 6e4 else H)
 
     def geometry_rows(self, model, layers, states) -> list[dict]:
         """Per-layer rows, plus means over the mid block, the late block and, for hybrid models,

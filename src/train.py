@@ -20,8 +20,8 @@ from dotenv import load_dotenv
 from transformers import (AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer,
                           DataCollatorForSeq2Seq, Trainer, TrainingArguments, set_seed)
 
-from src.callbacks import GeometryEvalCallback, checkpoint_steps
-from src.evaluate import tokenize_example
+from src.callbacks import GeometryEvalCallback, append_rows, checkpoint_steps
+from src.evaluate import heldout_nll, tokenize_example
 from src.geometry import get_num_hidden_layers
 from src.prepare_data import TRAIN, read_jsonl
 
@@ -142,6 +142,7 @@ def train(run_id: str, run: dict, runs: dict, dry_run: bool, fast_eval: bool) ->
     data = [dict(zip(("input_ids", "labels"), tokenize_example(tok, r["prompt"], r["response"], run["max_length"])))
             for r in rows]
     cb = GeometryEvalCallback(tok, run_id, dataset_name(run), run["batch_size"], fast_eval, results)
+    nll_only = run["eval"] == "nll_final"  # LR-sweep runs: only the final held-out NLL is used, to pick the LR
     schedule, schedule_kw = SCHEDULES[run["schedule"]]
     cuda = torch.cuda.is_available()
     args = TrainingArguments(
@@ -157,8 +158,16 @@ def train(run_id: str, run: dict, runs: dict, dry_run: bool, fast_eval: bool) ->
     if torch.cuda.is_available():
         torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
-    Trainer(model=model, args=args, train_dataset=data, callbacks=[cb],
+    Trainer(model=model, args=args, train_dataset=data, callbacks=[] if nll_only else [cb],
             data_collator=DataCollatorForSeq2Seq(tok, padding=True, label_pad_token_id=-100)).train()
+    if nll_only:
+        t1 = time.time()
+        model.eval()
+        nll = heldout_nll(model, tok, cb.data["val"])
+        cb.eval_seconds[max_steps] = time.time() - t1
+        append_rows(results / "metrics.csv", [{"run_id": run_id, "step": max_steps,
+                                               "samples": max_steps * run["batch_size"], "probe": "",
+                                               "layer": "", "metric": "nll", "value": nll}])
     wall = time.time() - t0
     eval_total = sum(cb.eval_seconds.values())
     summary = {"run_id": run_id, "config": run, "max_steps": max_steps, "wall_seconds": round(wall, 1),
@@ -166,7 +175,7 @@ def train(run_id: str, run: dict, runs: dict, dry_run: bool, fast_eval: bool) ->
                "eval_seconds": {s: round(v, 1) for s, v in cb.eval_seconds.items()},
                "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2) if torch.cuda.is_available() else None,
                "device": torch.cuda.get_device_name() if torch.cuda.is_available() else str(model.device)}
-    if dry_run and not fast_eval:
+    if dry_run and not fast_eval and 6 in cb.eval_seconds:
         # Every checkpoint is heavy without --fast_eval; the last one adds full GSM8K-1319.
         e = cb.eval_seconds
         steps = math.ceil(run["samples"] / run["batch_size"])
