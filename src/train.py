@@ -29,6 +29,9 @@ SCHEDULES = {"constant": ("constant_with_warmup", {}),
              "cosine": ("cosine_with_min_lr", {"min_lr_rate": 0.1}),
              "linear": ("linear", {})}
 DRY_RUN_STEPS = 15
+# T4/P100 (compute capability < 8) have no native bf16: train with fp16 autocast + loss scaling there.
+NATIVE_BF16 = not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] >= 8
+HALF = torch.bfloat16 if NATIVE_BF16 else torch.float16
 
 
 def _token(key, value) -> str:
@@ -90,13 +93,13 @@ def load_model(run: dict):
     mid = run["model_id"]
     arch = AutoConfig.from_pretrained(mid).architectures[0]
     cls = AutoModelForImageTextToText if "ConditionalGeneration" in arch or "Qwen3_5" in arch else AutoModelForCausalLM
-    # Full SFT keeps fp32 master weights under bf16 autocast: pure-bf16 weights would round away
-    # most 1e-5-sized updates. Adapter methods train fp32 adapters on a frozen bf16/4-bit base.
-    kw = {"dtype": torch.float32 if run["method"] == "full" else torch.bfloat16}
+    # Full SFT keeps fp32 master weights under half-precision autocast: pure-bf16 weights would round
+    # away most 1e-5-sized updates. Adapter methods train fp32 adapters on a frozen half/4-bit base.
+    kw = {"dtype": torch.float32 if run["method"] == "full" else HALF}
     if run["method"] == "qlora":
         from transformers import BitsAndBytesConfig
         kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
-                                                       bnb_4bit_compute_dtype=torch.bfloat16,
+                                                       bnb_4bit_compute_dtype=HALF,
                                                        bnb_4bit_use_double_quant=True)
     model = cls.from_pretrained(mid, **kw)
     tok = AutoTokenizer.from_pretrained(mid)
@@ -140,12 +143,13 @@ def train(run_id: str, run: dict, runs: dict, dry_run: bool, fast_eval: bool) ->
             for r in rows]
     cb = GeometryEvalCallback(tok, run_id, dataset_name(run), run["batch_size"], fast_eval, results)
     schedule, schedule_kw = SCHEDULES[run["schedule"]]
-    bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    cuda = torch.cuda.is_available()
     args = TrainingArguments(
         output_dir=str(results / "trainer" / run_id), max_steps=max_steps,
         per_device_train_batch_size=run["micro_batch_size"], gradient_accumulation_steps=accum,
         learning_rate=run["lr"], lr_scheduler_type=schedule, lr_scheduler_kwargs=schedule_kw,
-        warmup_steps=run["warmup_steps"], optim=run["optim"], weight_decay=0.0, bf16=bf16,
+        warmup_steps=run["warmup_steps"], optim=run["optim"], weight_decay=0.0,
+        bf16=cuda and NATIVE_BF16, fp16=cuda and not NATIVE_BF16,
         gradient_checkpointing=run["gradient_checkpointing"] and run["method"] != "qlora",
         gradient_checkpointing_kwargs={"use_reentrant": False},
         seed=run["seed"], data_seed=run["seed"], logging_steps=25, save_strategy="no", report_to=[])
