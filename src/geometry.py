@@ -64,7 +64,8 @@ def extract_last_token_states(model, tok, prompts, layers=None, batch_size: int 
     try:
         for i in range(0, len(prompts), batch_size):
             enc = encode_prompts(tok, prompts[i:i + batch_size]).to(model.device)
-            hs = model(**enc, output_hidden_states=True, use_cache=False).hidden_states
+            # logits_to_keep=1: full-vocab logits for every token are never used here and cost GBs.
+            hs = model(**enc, output_hidden_states=True, use_cache=False, logits_to_keep=1).hidden_states
             assert len(hs) == n_layers + 1, f"Expected {n_layers + 1} hidden states, got {len(hs)}"
             for l in layers:
                 out[l].append(hs[l][:, -1, :].float().cpu().numpy())

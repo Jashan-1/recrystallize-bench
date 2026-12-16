@@ -52,7 +52,7 @@ def mmlu_accuracy(model, tok, rows, batch_size: int = 32) -> float:
     for i in range(0, len(rows), batch_size):
         batch = rows[i:i + batch_size]
         enc = encode_prompts(tok, [r["prompt"] + MMLU_SUFFIX for r in batch]).to(model.device)
-        logits = model(**enc, use_cache=False).logits[:, -1, letter_ids]
+        logits = model(**enc, use_cache=False, logits_to_keep=1).logits[:, -1, letter_ids]
         correct += sum("ABCD"[j] == r["answer"] for j, r in zip(logits.argmax(-1).tolist(), batch))
     return correct / len(rows)
 
