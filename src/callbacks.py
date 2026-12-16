@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import torch
 from transformers import TrainerCallback
 
 from src.evaluate import evaluate_checkpoint
@@ -106,6 +107,8 @@ class GeometryEvalCallback(TrainerCallback):
             rows += [{"probe": "", "layer": "", "metric": k, "value": v} for k, v in evals.items()]
         finally:
             model.train(was_training)
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()  # hand eval-time memory (KV caches, logits) back before training resumes
         self.eval_seconds[step] = time.time() - t0
         rows.append({"probe": "", "layer": "", "metric": "eval_seconds", "value": self.eval_seconds[step]})
         meta = {"run_id": self.run_id, "step": step, "samples": step * self.samples_per_step}
