@@ -53,4 +53,4 @@ def test_geometry_signals_skip_impossible_probe_sizes(tmp_path):
     theta = rows[rows.signal == "theta"]
     assert set(zip(theta.N, theta.k)) == {(50, 8), (50, 16)}  # N=8 cannot hold a top-8 subspace
     assert set(rows[rows.signal == "dlid"].N) == {50}  # LID with k=10 needs more than 10 prompts
-    assert theta[theta.step == 0].value.abs().max() < 1e-6
+    assert theta[theta.step == 0].value.abs().max() < 1e-4  # degrees; arccos near 1 amplifies float noise
