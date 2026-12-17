@@ -48,3 +48,16 @@ def test_tokenize_example_masks_prompt():
     assert tok.decode(ids[n_prompt:]) == "4" + tok.eos_token
     ids, labels = tokenize_example(tok, "word " * 600, "answer")
     assert len(ids) == len(labels) == 512
+
+
+def test_last_complete_save_skips_and_deletes_half_written(tmp_path):
+    from src.callbacks import COMPLETE, last_complete_save
+    for step, complete in ((125, True), (313, False)):  # 313 was cut off mid-write
+        d = tmp_path / f"checkpoint-{step}"
+        d.mkdir()
+        if complete:
+            (d / COMPLETE).touch()
+            (d / "trainer_state.json").touch()
+    assert last_complete_save(tmp_path) == str(tmp_path / "checkpoint-125")
+    assert not (tmp_path / "checkpoint-313").exists()
+    assert last_complete_save(tmp_path / "missing") is None

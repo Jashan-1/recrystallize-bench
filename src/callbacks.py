@@ -20,10 +20,22 @@ from src.prepare_data import EVAL, PROBES, TRAIN, read_jsonl
 STEPS = [0, 6, 12, 19, 25, 31, 47, 63, 125, 313, 625, 1250, 2188, 3125]
 FAST_HEAVY_STEPS = {0, 31, 63, 125, 313, 625, 1250, 2188, 3125}
 # Mid-run saves (model + optimizer + scheduler + RNG) so a disconnect resumes instead of restarting.
-SAVE_STEPS = {31, 63, 125, 313, 625, 1250, 2188}
+# Few saves: a full-SFT save is ~6 GB and every one is uploaded (colab/sync.sh).
+SAVE_STEPS = {125, 313, 1250, 2188}
+COMPLETE = "COMPLETE"
 PROBE_SETS = ["alpaca_200", "gsm8k_200", "mmlu_200", "harmful_200", "neutral_8"]
 SUBSPACE_K, LID_K = 16, 10
 FIELDS = ["run_id", "step", "samples", "probe", "layer", "metric", "value"]
+
+
+def last_complete_save(out_dir: Path) -> str | None:
+    """Newest mid-run save that finished writing; half-written ones (no marker) are deleted."""
+    saves = sorted(Path(out_dir).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]), reverse=True)
+    for save in saves:
+        if (save / COMPLETE).exists() and (save / "trainer_state.json").exists():
+            return str(save)
+        shutil.rmtree(save, ignore_errors=True)
+    return None
 
 
 def checkpoint_steps(max_steps: int) -> list[int]:
@@ -85,11 +97,18 @@ class GeometryEvalCallback(TrainerCallback):
         if state.global_step in self.steps[1:]:
             self.checkpoint(model, state.global_step)
         if state.global_step in SAVE_STEPS and state.global_step < self.steps[-1]:
-            # Keep one save on Drive: drop the old one first (a full-SFT save is ~6 GB).
-            for old in Path(args.output_dir).glob("checkpoint-*"):
-                shutil.rmtree(old)
             control.should_save = True
         return control
+
+    def on_save(self, args, state, control, **kwargs):
+        """Mark the new save complete, then drop older ones. A save cut off by a disconnect never gets the
+        marker, so resuming skips it and the previous complete save is still there to fall back to."""
+        new = Path(args.output_dir) / f"checkpoint-{state.global_step}"
+        os.sync()
+        (new / COMPLETE).touch()
+        for old in Path(args.output_dir).glob("checkpoint-*"):
+            if old != new:
+                shutil.rmtree(old, ignore_errors=True)
 
     def checkpoint(self, model, step: int) -> None:
         t0 = time.time()
