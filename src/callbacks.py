@@ -20,7 +20,7 @@ from src.prepare_data import EVAL, PROBES, TRAIN, read_jsonl
 STEPS = [0, 6, 12, 19, 25, 31, 47, 63, 125, 313, 625, 1250, 2188, 3125]
 FAST_HEAVY_STEPS = {0, 31, 63, 125, 313, 625, 1250, 2188, 3125}
 # Mid-run saves (model + optimizer + scheduler + RNG) so a disconnect resumes instead of restarting.
-# Few saves: a full-SFT save is ~6 GB and every one is uploaded (colab/sync.sh).
+# Few saves: a full-SFT save is ~6 GB and every one is written to Google Drive.
 SAVE_STEPS = {125, 313, 1250, 2188}
 COMPLETE = "COMPLETE"
 PROBE_SETS = ["alpaca_200", "gsm8k_200", "mmlu_200", "harmful_200", "neutral_8"]

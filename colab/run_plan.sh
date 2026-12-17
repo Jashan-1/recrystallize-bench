@@ -3,7 +3,6 @@
 # Kept in the repo, not the notebook, so `git pull` in the setup cell delivers every fix.
 # The plan. Stops at the first run that fails twice and prints the end of its log.
 mkdir -p results/logs
-trap 'bash colab/sync.sh push' EXIT  # mirror the latest state however the plan ends
 # Micro-batch 2 fits full SFT in a T4's 15 GB (4 ran out of memory on the longest batches); the effective batch stays 16.
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 run() {  # two attempts: a transient failure (e.g. a Drive hiccup) resumes from the last save
