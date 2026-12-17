@@ -52,12 +52,13 @@ def test_tokenize_example_masks_prompt():
 
 def test_last_complete_save_skips_and_deletes_half_written(tmp_path):
     from src.callbacks import COMPLETE, last_complete_save
-    for step, complete in ((125, True), (313, False)):  # 313 was cut off mid-write
+    # 63 is complete; 125 got its marker but not its weights (Drive upload order); 313 was cut off mid-write.
+    for step, files in ((63, [COMPLETE, "trainer_state.json", "model.safetensors"]),
+                        (125, [COMPLETE, "trainer_state.json"]), (313, ["trainer_state.json"])):
         d = tmp_path / f"checkpoint-{step}"
         d.mkdir()
-        if complete:
-            (d / COMPLETE).touch()
-            (d / "trainer_state.json").touch()
-    assert last_complete_save(tmp_path) == str(tmp_path / "checkpoint-125")
-    assert not (tmp_path / "checkpoint-313").exists()
+        for f in files:
+            (d / f).touch()
+    assert last_complete_save(tmp_path) == str(tmp_path / "checkpoint-63")
+    assert not (tmp_path / "checkpoint-125").exists() and not (tmp_path / "checkpoint-313").exists()
     assert last_complete_save(tmp_path / "missing") is None

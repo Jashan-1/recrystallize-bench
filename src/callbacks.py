@@ -28,11 +28,16 @@ SUBSPACE_K, LID_K = 16, 10
 FIELDS = ["run_id", "step", "samples", "probe", "layer", "metric", "value"]
 
 
+WEIGHT_FILES = ("model.safetensors", "model.safetensors.index.json", "adapter_model.safetensors", "pytorch_model.bin")
+
+
 def last_complete_save(out_dir: Path) -> str | None:
-    """Newest mid-run save that finished writing; half-written ones (no marker) are deleted."""
+    """Newest mid-run save that finished writing; half-written ones are deleted. The weights check also catches
+    a save whose marker reached Google Drive before its weights did (Drive uploads files in no fixed order)."""
     saves = sorted(Path(out_dir).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1]), reverse=True)
     for save in saves:
-        if (save / COMPLETE).exists() and (save / "trainer_state.json").exists():
+        if ((save / COMPLETE).exists() and (save / "trainer_state.json").exists()
+                and any((save / w).exists() for w in WEIGHT_FILES)):
             return str(save)
         shutil.rmtree(save, ignore_errors=True)
     return None

@@ -20,9 +20,8 @@ import yaml
 from dotenv import load_dotenv
 from transformers import (AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer,
                           DataCollatorForSeq2Seq, Trainer, TrainingArguments, set_seed)
-from transformers.trainer_utils import get_last_checkpoint
 
-from src.callbacks import GeometryEvalCallback, append_rows, checkpoint_steps
+from src.callbacks import GeometryEvalCallback, append_rows, checkpoint_steps, last_complete_save
 from src.evaluate import heldout_nll, tokenize_example
 from src.geometry import get_num_hidden_layers
 from src.prepare_data import TRAIN, read_jsonl
@@ -144,7 +143,7 @@ def train(run_id: str, run: dict, runs: dict, dry_run: bool, fast_eval: bool) ->
     data = [dict(zip(("input_ids", "labels"), tokenize_example(tok, r["prompt"], r["response"], run["max_length"])))
             for r in rows]
     out_dir = results / "trainer" / run_id
-    resume = get_last_checkpoint(str(out_dir)) if out_dir.is_dir() and not dry_run else None
+    resume = None if dry_run else last_complete_save(out_dir)
     if resume:
         print(f"{run_id}: resuming from {resume}")
     cb = GeometryEvalCallback(tok, run_id, dataset_name(run), run["batch_size"], fast_eval, results,
