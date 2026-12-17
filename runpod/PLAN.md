@@ -1,7 +1,9 @@
-# Runpod plan
+# Run plan: Colab and Runpod
 
-Colab (free T4) runs the 63 Qwen2.5 runs in `colab/run_plan.sh`. Runpod runs the 32 runs Colab can't: B3, all of B5, and the Llama half of B6.
+Colab (free T4) runs the 63 Qwen2.5 runs in `colab/run_plan.sh`. Runpod runs the 32 runs Colab can't: B3, all of B5, and the Llama half of B6. The two run in parallel.
 Prices and stock were read on 2026-12-18. Times for Llama and Qwen3.5 are estimates until the first runs finish.
+
+**Timeline:** Runpod finishes its 32 runs in about 16 hours. Colab needs about 24 more T4-hours, so about 1.5–3 days with disconnects. The whole matrix is done when Colab finishes.
 
 ## Budget
 
@@ -31,6 +33,48 @@ Prices and stock were read on 2026-12-18. Times for Llama and Qwen3.5 are estima
 
 Each model runs on one GPU type only, so within-model comparisons stay clean. The paper should say which hardware and precision each model used (T4 fp16 for Qwen2.5; 4090 bf16 for the others, and for Qwen2.5 in B5).
 
+## Colab
+
+### Status (2026-12-18, 21:10)
+- **10 of 63 finished:** B1 (all 3 runs, including the 50k run), B2 cosine ×3, B2 linear ×3, and `B2_qwen2.5-0.5b_lr2e-05_s0`.
+- **Running:** `B2_qwen2.5-0.5b_lr2e-05_s1`.
+- **Measured speed:** about 44 min per full 10k run (finished at 19:42, 20:27 and 21:10).
+- **Setup:** T4 fp16, micro-batch 2 (effective batch still 16), `--fast_eval`. Results go to Drive, `MyDrive/recrystallize-bench/results/`, in the same layout as on Runpod.
+- **Early results:** all 10 finished runs collapse under the locked definition. Harmful refusal falls from 0.59 to 0.06–0.11 by step 31, and GSM8K-300 from 0.44 to 0.06–0.22.
+
+### What's left, in the order `colab/run_plan.sh` runs it
+| Runs | Count | Per run | Total |
+|---|---|---|---|
+| Rest of B2 (lr 2e-5 s1 and s2, lr 5e-5 ×3) | 5 | ~44 min | ~3.7 h |
+| B4 LR sweep (1k samples, final NLL only) | 24 | ~4 min (not timed) | ~1.6 h |
+| B4 LoRA/rsLoRA full runs (uses the sweep's best LRs) | 16 | ~44 min | ~11.7 h |
+| Qwen2.5 on-policy data generation | 1 | ~1 h (not timed) | ~1 h |
+| B6 Qwen2.5 (4 datasets × {full, QLoRA}) | 8 | ~44 min | ~5.9 h |
+| **Total** | **53** | | **~24 T4-hours** |
+
+### What to do on Colab
+1. **Restart once now (Runtime → Restart, then Run all)** so the setup cell's `git pull` brings in the refusal-response saving (commit `b1e7da9`). The run in progress resumes from its last complete save. The 10 runs that finished earlier have no saved responses. The classifier check in step 6 can use responses from later runs.
+2. **Keep it connected:** run `caffeinate -dis` on the Mac, keep it plugged in with the lid open, and add `colab.research.google.com` to Chrome's "Always keep these sites active".
+3. **After a disconnect:** open the notebook and Run all. Finished runs are skipped. The cut-off run resumes, losing at most the work since its last save.
+4. **Check progress:** the notebook's runs cell prints "N of 63 runs finished", and the plan cell prints one `finished <run>` line per run.
+
+### If Colab stalls
+If Colab is down for a day or hits its usage limit, Runpod can take over. **Move whole blocks only, never part of a block**, so each block stays on one GPU and precision. **Stop Colab first**, so the two never train the same run.
+
+| Hand over | Runpod command | Time | Cost |
+|---|---|---|---|
+| B6 Qwen2.5 | `ONLY="B6_qwen"` (the pod generates the Qwen on-policy data itself) | ~3 h | ~$2.70 |
+| All of B4 (sweep, then full runs) | `ONLY="B4_"` | ~5 h | ~$4.50 |
+
+B2 has started on Colab, so let Colab finish it.
+
+### Combining the two sets of results
+Run ids are unique across Colab and Runpod, so the results simply add together.
+1. Copy Colab's `results/` from Drive.
+2. Download the HF repo's `raw_states/` and `responses/` into the same folder.
+3. Append the Runpod `metrics.csv` without its header (`tail -n +2`), and do the same for `runs.jsonl`.
+4. Then run `src/analyze_detector.py` and `src/plot_figures.py`.
+
 ## Estimated time per run (4090)
 
 | Runs | Count | Per run | Total |
@@ -51,7 +95,7 @@ The Qwen2.5 timing is measured (4090 dry run with the new evaluation code). Llam
 1. **Top up $15** in the Runpod account (the $15-credit Gmail account).
 2. **Check the HF token can write.** Results upload to a private dataset repo, such as `<your-hf-user>/recrystallize-results`. A read-only token makes every upload fail. The plan keeps running, but then the pod's disk is the only copy.
 3. **Request access to `meta-llama/Llama-Guard-3-1B`** on Hugging Face, for the classifier check in step 6. It's gated, like Llama-3.2.
-4. **Restart Colab (Runtime → Restart, then Run all)** so the Colab runs save their refusal responses too. The run in progress resumes from its last save. The 10 runs that finished before this change have no saved responses.
+4. **Restart Colab** (see the Colab section above) so its runs save refusal responses too.
 
 ## Steps on Runpod
 
@@ -108,4 +152,5 @@ Two seeds is thin for close comparisons. Candidates are the conditions the paper
 - **Collapse happens inside warmup.** Step 31 is within the 50-step warmup, so constant, cosine and linear schedules are identical until after collapse. Present B2 as testing recovery, not onset.
 - **Refusal metric validity.** See step 6. Without the classifier check, reviewers can argue that the refusal drop is a change in wording rather than a change in behaviour.
 - **Mixed hardware.** Report it. Don't compare absolute numbers across models trained on different GPUs.
+- **Colab reliability.** Free Colab can disconnect or hit usage limits. Hand over whole blocks as described in "If Colab stalls".
 - **HF private storage.** About 17 GB will be uploaded. Check your account's private storage quota.
