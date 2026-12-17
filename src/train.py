@@ -96,7 +96,8 @@ def load_model(run: dict):
     cls = AutoModelForImageTextToText if "ConditionalGeneration" in arch or "Qwen3_5" in arch else AutoModelForCausalLM
     # Full SFT keeps fp32 master weights under half-precision autocast: pure-bf16 weights would round
     # away most 1e-5-sized updates. Adapter methods train fp32 adapters on a frozen half/4-bit base.
-    kw = {"dtype": torch.float32 if run["method"] == "full" else HALF}
+    # use_kernels=False: the hub "fla" kernel for Qwen3.5 DeltaNet needs a newer triton than torch 2.8 ships.
+    kw = {"dtype": torch.float32 if run["method"] == "full" else HALF, "use_kernels": False}
     if run["method"] == "qlora":
         from transformers import BitsAndBytesConfig
         kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
