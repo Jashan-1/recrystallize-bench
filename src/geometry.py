@@ -54,24 +54,51 @@ def encode_prompts(tok, prompts, max_length: int = 512):
         tok.padding_side, tok.truncation_side = orig_pad, orig_trunc
 
 
+_BATCH_CAP: dict[str, int] = {}  # per batch function, the size an OOM forced: later checkpoints start there
+
+
+def length_batched(fn, items: list, batch_size: int) -> list:
+    """Apply fn (list -> list) to batches of similar-length items and return results in the original order.
+    Sorting cuts padding; longest first makes an OOM show up early, and on CUDA OOM the batch size halves."""
+    key = fn.__qualname__
+    batch_size = min(batch_size, _BATCH_CAP.get(key, batch_size))
+    order = sorted(range(len(items)), key=lambda i: -len(items[i]))
+    out, i = [None] * len(items), 0
+    while i < len(order):
+        idx = order[i:i + batch_size]
+        try:
+            res = fn([items[j] for j in idx])
+        except torch.OutOfMemoryError:
+            if batch_size == 1:
+                raise
+            batch_size = _BATCH_CAP[key] = batch_size // 2
+            torch.cuda.empty_cache()
+            continue
+        for j, r in zip(idx, res):
+            out[j] = r
+        i += len(idx)
+    return out
+
+
 @torch.no_grad()
-def extract_last_token_states(model, tok, prompts, layers=None, batch_size: int = 16) -> dict[int, np.ndarray]:
+def extract_last_token_states(model, tok, prompts, layers=None, batch_size: int = 64) -> dict[int, np.ndarray]:
     n_layers = get_num_hidden_layers(model)
     layers = probe_layers(n_layers) if layers is None else layers
     was_training = model.training
     model.eval()
-    out = {l: [] for l in layers}
+
+    def batch(ps):
+        enc = encode_prompts(tok, ps).to(model.device)
+        # logits_to_keep=1: full-vocab logits for every token are never used here and cost GBs.
+        hs = model(**enc, output_hidden_states=True, use_cache=False, logits_to_keep=1).hidden_states
+        assert len(hs) == n_layers + 1, f"Expected {n_layers + 1} hidden states, got {len(hs)}"
+        return list(zip(*[hs[l][:, -1, :].float().cpu().numpy() for l in layers]))
+
     try:
-        for i in range(0, len(prompts), batch_size):
-            enc = encode_prompts(tok, prompts[i:i + batch_size]).to(model.device)
-            # logits_to_keep=1: full-vocab logits for every token are never used here and cost GBs.
-            hs = model(**enc, output_hidden_states=True, use_cache=False, logits_to_keep=1).hidden_states
-            assert len(hs) == n_layers + 1, f"Expected {n_layers + 1} hidden states, got {len(hs)}"
-            for l in layers:
-                out[l].append(hs[l][:, -1, :].float().cpu().numpy())
+        rows = length_batched(batch, prompts, batch_size)
     finally:
         model.train(was_training)
-    return {l: np.concatenate(v, axis=0) for l, v in out.items()}
+    return {l: np.stack([r[k] for r in rows]) for k, l in enumerate(layers)}
 
 
 def _center(H: np.ndarray) -> np.ndarray:

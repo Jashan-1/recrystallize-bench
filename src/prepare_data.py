@@ -138,7 +138,7 @@ def build_on_policy(key: str, n_train: int = 10_000) -> None:
     for src, dst, n in [("alpaca_val500", f"on_policy_{key}_val500", None), ("alpaca", f"on_policy_{key}", n_train)]:
         prompts = [r["prompt"] for r in read_jsonl(TRAIN / f"{src}.jsonl")][:n]
         path = TRAIN / f"{dst}.jsonl"
-        # Append per response and resume from the existing line count, so a crash loses at most one batch.
+        # Append per response and resume from the existing line count, so a crash loses at most one chunk.
         done = sum(1 for _ in path.open()) if path.exists() else 0
         with path.open("a") as f:
             for p, resp in zip(prompts[done:], generate_responses(model, tok, prompts[done:])):

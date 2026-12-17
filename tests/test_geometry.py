@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from src.geometry import (encode_prompts, effective_rank, linear_cka, lid_mle, mean_principal_angle,
-                          orthogonal_energy, probe_layers, render_chat, top_k_basis)
+from src.geometry import (encode_prompts, effective_rank, length_batched, linear_cka, lid_mle,
+                          mean_principal_angle, orthogonal_energy, probe_layers, render_chat, top_k_basis)
 
 
 def test_probe_layers_depth_relative():
@@ -56,3 +56,22 @@ def test_left_truncation_keeps_final_template_tokens():
     assert enc.input_ids[0].tolist() == full_ids[-512:]  # tail (assistant header) preserved
     assert enc.attention_mask[:, -1].tolist() == [1, 1]  # left padding: last position is real for every row
     assert (tok.padding_side, tok.truncation_side) == orig
+
+
+def test_length_batched_keeps_order_and_halves_on_oom():
+    import torch
+    items = ["a" * n for n in [3, 9, 1, 7, 5, 2, 8]]
+    sizes = []
+
+    def fn(batch):
+        sizes.append(len(batch))
+        if len(batch) > 2:
+            raise torch.OutOfMemoryError("fake")
+        assert [len(x) for x in batch] == sorted((len(x) for x in batch), reverse=True)
+        return [len(x) for x in batch]
+
+    assert length_batched(fn, items, 8) == [3, 9, 1, 7, 5, 2, 8]
+    assert sizes[:3] == [7, 4, 2]
+    sizes.clear()
+    length_batched(fn, items, 8)  # the halved size is remembered: no repeat OOM
+    assert max(sizes) == 2
