@@ -7,8 +7,17 @@
 set -u
 REMOTE="${REMOTE:-bdrive:recrystallize-bench}"
 FLAGS=(--drive-use-trash=false --checksum --transfers 8 --fast-list)
+# Pushes mirror local onto the remote with permanent deletes, so they only run after a restore succeeded
+# on this machine: otherwise an empty local results/ would wipe the remote.
+RESTORED=/tmp/recrystallize_restored
+
+pull() {  # exit 3 = remote folder doesn't exist yet (first session); anything else nonzero is a real failure
+  rclone copy "$1" "$2" "${FLAGS[@]}"; local rc=$?
+  [ $rc -eq 0 ] || [ $rc -eq 3 ] || { echo "RESTORE FAILED ($1, exit $rc): not syncing, rerun the cell"; exit 1; }
+}
 
 push() {
+  [ -f "$RESTORED" ] || { echo "$(date +%H:%M) no successful restore on this machine: refusing to push"; return 1; }
   # A save's COMPLETE marker goes up only after a full pass has uploaded that save's files, so a
   # disconnect mid-upload can never leave a marked-but-partial save on the remote.
   local markers
@@ -23,8 +32,9 @@ push() {
 
 case "${1:-}" in
   restore) mkdir -p results data/train
-           rclone copy "$REMOTE/results" results "${FLAGS[@]}"
-           rclone copy "$REMOTE/data_train" data/train "${FLAGS[@]}"
+           pull "$REMOTE/results" results
+           pull "$REMOTE/data_train" data/train
+           touch "$RESTORED"
            echo "restored from $REMOTE" ;;
   push) push ;;
   loop) while true; do push; sleep 300; done ;;
