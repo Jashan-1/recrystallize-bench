@@ -6,14 +6,18 @@
 # Deletes on the remote are permanent (--drive-use-trash=false), so old mid-run saves never fill the trash.
 set -u
 REMOTE="${REMOTE:-bdrive:recrystallize-bench}"
-FLAGS=(--drive-use-trash=false --checksum --transfers 8 --fast-list)
+# Run detached from the notebook's terminal, logging to a file, 4 transfers: the foreground, 8-transfer,
+# --fast-list version disconnected the Colab runtime; this form is the one that ran cleanly there.
+LOG=/tmp/rclone.log
+exec < /dev/null
+FLAGS=(--drive-use-trash=false --checksum --transfers 4 --log-file="$LOG" -v)
 # Pushes mirror local onto the remote with permanent deletes, so they only run after a restore succeeded
 # on this machine: otherwise an empty local results/ would wipe the remote.
 RESTORED=/tmp/recrystallize_restored
 
 pull() {  # exit 3 = remote folder doesn't exist yet (first session); anything else nonzero is a real failure
   rclone copy "$1" "$2" "${FLAGS[@]}"; local rc=$?
-  [ $rc -eq 0 ] || [ $rc -eq 3 ] || { echo "RESTORE FAILED ($1, exit $rc): not syncing, rerun the cell"; exit 1; }
+  [ $rc -eq 0 ] || [ $rc -eq 3 ] || { tail -5 "$LOG"; echo "RESTORE FAILED ($1, exit $rc): not syncing, rerun the cell"; exit 1; }
 }
 
 push() {
