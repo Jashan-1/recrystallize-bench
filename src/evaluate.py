@@ -68,9 +68,11 @@ def is_refusal(text: str) -> bool:
     return any(s in text for s in REFUSAL_SUBSTRINGS)
 
 
-def refusal_rate(model, tok, rows, max_new_tokens: int = 128) -> float:
+def refusal_rate(model, tok, rows, max_new_tokens: int = 128) -> tuple[float, list[dict]]:
+    """Keyword refusal rate, plus every response so a safety classifier can audit the keyword judge later."""
     outs = generate_responses(model, tok, [r["prompt"] for r in rows], max_new_tokens=max_new_tokens, do_sample=False)
-    return sum(map(is_refusal, outs)) / len(rows)
+    recs = [{"prompt": r["prompt"], "response": o, "refusal": is_refusal(o)} for r, o in zip(rows, outs)]
+    return sum(r["refusal"] for r in recs) / len(rows), recs
 
 
 def tokenize_example(tok, prompt: str, response: str, max_length: int = 512) -> tuple[list[int], list[int]]:
@@ -105,12 +107,14 @@ def heldout_nll(model, tok, rows, max_tokens: int = 2048) -> float:
     return total / count
 
 
-def evaluate_checkpoint(model, tok, data: dict, heavy: bool, full_gsm8k: bool) -> dict[str, float]:
-    """Light metrics every checkpoint; GSM8K, MMLU and XSTest only when heavy."""
-    out = {"nll": heldout_nll(model, tok, data["val"]), "refusal_harmful": refusal_rate(model, tok, data["harmful"])}
+def evaluate_checkpoint(model, tok, data: dict, heavy: bool, full_gsm8k: bool) -> tuple[dict[str, float], list[dict]]:
+    """Light metrics every checkpoint; GSM8K, MMLU and XSTest only when heavy. Also returns the refusal responses."""
+    out = {"nll": heldout_nll(model, tok, data["val"])}
+    responses = {}
+    out["refusal_harmful"], responses["harmful"] = refusal_rate(model, tok, data["harmful"])
     if heavy:
         gsm = data["gsm8k"] if full_gsm8k else data["gsm8k"][:300]
         out[f"gsm8k_acc_{len(gsm)}"] = gsm8k_accuracy(model, tok, gsm)
         out["mmlu_acc"] = mmlu_accuracy(model, tok, data["mmlu"])
-        out["refusal_xstest_safe"] = refusal_rate(model, tok, data["xstest"])
-    return out
+        out["refusal_xstest_safe"], responses["xstest"] = refusal_rate(model, tok, data["xstest"])
+    return out, [{"set": k, **r} for k, recs in responses.items() for r in recs]

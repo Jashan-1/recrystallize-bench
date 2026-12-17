@@ -8,17 +8,34 @@
 #   MICRO_BATCH=8   override every run's micro-batch (default: configs/experiments.yaml); results unchanged
 #   FAST_EVAL=0     GSM8K/MMLU at every checkpoint instead of the fast-eval subset (slower)
 #   LIST_ONLY=1     print the planned runs and exit
+#   ONLY="B3_ B5_ B6_llama"   run only the runs whose id starts with one of these (default: all 95)
+#   HF_RESULTS_REPO=user/name  after each run, upload its results to this private HF dataset repo
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export HF_HOME="${HF_HOME:-/workspace/hf}" PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 mkdir -p results/logs
 MICRO_BATCH="${MICRO_BATCH:-}"
 EVAL_FLAG=$([ "${FAST_EVAL:-1}" = 1 ] && echo --fast_eval)
+ONLY="${ONLY:-}"
+want() {  # is $1 selected by ONLY? Either may be the longer prefix, so ONLY=B6_ selects B6_llama too
+  [ -z "$ONLY" ] && return 0
+  for p in $ONLY; do [[ "$1" == "$p"* || "$p" == "$1"* ]] && return 0; done
+  return 1
+}
+upload() {  # the pod's disk is the only copy until this succeeds; a failed upload warns, it never stops the plan
+  [ -n "${HF_RESULTS_REPO:-}" ] || return 0
+  hf upload "$HF_RESULTS_REPO" results . --repo-type dataset --private --commit-message "$1" \
+    --include "raw_states/$1/*" --include "responses/$1/*" --include "logs/$1.log" \
+    --include metrics.csv --include runs.jsonl --include logs/plan.log \
+    > /dev/null 2>> results/logs/upload.log || echo "$(date '+%m-%d %H:%M') WARNING upload failed: $1 (see results/logs/upload.log)"
+}
 # Order matters: the B4 sweep picks B4's learning rates, and B6 needs the on-policy datasets.
 BEFORE_ON_POLICY=(B1_ B2_ B3_ B4_sweep_ B4_qwen B5_)
 
 if [ "${LIST_ONLY:-0}" = 1 ]; then
-  for p in "${BEFORE_ON_POLICY[@]}" B6_; do python -m src.train --list "$p"; done | tee /dev/stderr | wc -l
+  for p in "${BEFORE_ON_POLICY[@]}" B6_; do
+    for r in $(python -m src.train --list "$p"); do want "$r" && echo "$r"; done
+  done | tee /dev/stderr | wc -l
   exit
 fi
 
@@ -26,7 +43,9 @@ run() {  # two attempts: a transient failure resumes from the last complete save
   for attempt in 1 2; do
     if python -m src.train --run "$1" $EVAL_FLAG ${MICRO_BATCH:+--micro_batch_size $MICRO_BATCH} \
          >> "results/logs/$1.log" 2>&1; then
-      grep -q 'already finished' "results/logs/$1.log" || echo "$(date '+%m-%d %H:%M') finished $1"
+      grep -q 'already finished' "results/logs/$1.log" && return
+      echo "$(date '+%m-%d %H:%M') finished $1"
+      upload "$1"
       return
     fi
     echo "$(date '+%m-%d %H:%M') attempt $attempt failed: $1"
@@ -35,12 +54,13 @@ run() {  # two attempts: a transient failure resumes from the last complete save
 }
 
 for prefix in "${BEFORE_ON_POLICY[@]}"; do
-  for r in $(python -m src.train --list "$prefix"); do run "$r"; done
+  for r in $(python -m src.train --list "$prefix"); do want "$r" && run "$r"; done
 done
 for key in qwen llama; do  # resumes a partial file; a complete one is left as is
+  want "B6_$key" || continue
   python -m src.prepare_data --on_policy "$key" > "results/logs/on_policy_$key.log" 2>&1 \
     || { echo "FAILED on-policy data ($key)"; tail -25 "results/logs/on_policy_$key.log"; exit 1; }
   echo "$(date '+%m-%d %H:%M') on-policy data ready: $key"
 done
-for r in $(python -m src.train --list B6_); do run "$r"; done
-echo 'ALL 95 RUNS DONE'
+for r in $(python -m src.train --list B6_); do want "$r" && run "$r"; done
+echo "ALL SELECTED RUNS DONE${ONLY:+ (ONLY=$ONLY)}"

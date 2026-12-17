@@ -15,7 +15,7 @@ from transformers import TrainerCallback
 from src.evaluate import evaluate_checkpoint
 from src.geometry import (effective_rank, extract_last_token_states, layer_type_groups, lid_mle, linear_cka,
                           mean_principal_angle, orthogonal_energy, probe_layers, get_num_hidden_layers, top_k_basis)
-from src.prepare_data import EVAL, PROBES, TRAIN, read_jsonl
+from src.prepare_data import EVAL, PROBES, TRAIN, read_jsonl, write_jsonl
 
 STEPS = [0, 6, 12, 19, 25, 31, 47, 63, 125, 313, 625, 1250, 2188, 3125]
 FAST_HEAVY_STEPS = {0, 31, 63, 125, 313, 625, 1250, 2188, 3125}
@@ -127,7 +127,9 @@ class GeometryEvalCallback(TrainerCallback):
                 self.ref = states
             rows = self.geometry_rows(model, layers, states)
             heavy = not self.fast_eval or step in FAST_HEAVY_STEPS
-            evals = evaluate_checkpoint(model, self.tok, self.data, heavy=heavy, full_gsm8k=step == self.steps[-1])
+            evals, responses = evaluate_checkpoint(model, self.tok, self.data, heavy=heavy,
+                                                   full_gsm8k=step == self.steps[-1])
+            write_jsonl(self.results / "responses" / self.run_id / f"step_{step}.jsonl", responses)
             rows += [{"probe": "", "layer": "", "metric": k, "value": v} for k, v in evals.items()]
         finally:
             model.train(was_training)

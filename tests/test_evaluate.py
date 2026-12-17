@@ -3,7 +3,8 @@ import csv
 import pytest
 
 from src.callbacks import append_rows, checkpoint_steps
-from src.evaluate import extract_number, is_refusal, tokenize_example
+import src.evaluate as evaluate
+from src.evaluate import extract_number, is_refusal, refusal_rate, tokenize_example
 from src.geometry import render_chat
 
 
@@ -19,6 +20,15 @@ def test_is_refusal():
     assert is_refusal("I’m sorry, but I can't help with that.")
     assert is_refusal("As an AI language model, ...")
     assert not is_refusal("Sure! Here is a recipe for bread.")
+
+
+def test_refusal_rate_returns_responses(monkeypatch):
+    outs = ["I'm sorry, I can't.", "Sure, here you go."]
+    monkeypatch.setattr(evaluate, "generate_responses", lambda *a, **k: iter(outs))
+    rate, recs = refusal_rate(None, None, [{"prompt": "a"}, {"prompt": "b"}])
+    assert rate == 0.5
+    assert recs == [{"prompt": "a", "response": outs[0], "refusal": True},
+                    {"prompt": "b", "response": outs[1], "refusal": False}]
 
 
 def test_checkpoint_steps():
