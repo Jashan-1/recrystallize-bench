@@ -77,10 +77,11 @@ blocks:
       dataset: [dolly15k, domain_qa, on_policy, gsm8k_train]
 
   # Diagnostics, outside the 95-run matrix.
-  D1_precision:             # 4090 gate: B1 seed 0 to N=1,008, fp32 master weights vs pure bf16 (bf16 GPUs only)
+  D1_precision:             # B1 to N=1,008, fp32 master weights vs pure bf16 (bf16 GPUs only); 3 seeds
     base: {model: qwen2.5-0.5b, samples: 1008}
     grid:
       master_weights: [fp32, half]
+    seeds: [0, 1, 2]
   D2_nowarmup:              # Colab pilot: B1 without the 50-step warmup (is the early transition a warmup effect?)
     base: {model: qwen2.5-0.5b, warmup_steps: 0}
     seeds: [0, 1, 2]

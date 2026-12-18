@@ -32,16 +32,20 @@ upload() {  # the pod's disk is the only copy until this succeeds; a failed uplo
     --include metrics.csv --include runs.jsonl --include logs/plan.log \
     > /dev/null 2>> results/logs/upload.log || echo "$(date '+%m-%d %H:%M') WARNING upload failed: $1 (see results/logs/upload.log)"
 }
-# Order matters: the B4 sweep picks B4's learning rates, and B6 needs the on-policy datasets.
-BEFORE_ON_POLICY=(B1_ B2_ B3_ B4_sweep_ B4_qwen B5_)
+# Runs only this GPU does come first (if the money runs out, those results are already uploaded); the
+# Qwen2.5 blocks Colab also covers in fp16 come last. @key builds that model's on-policy data, which its B6
+# half needs; the B4 sweep must precede B4 (it picks B4's learning rates).
+PLAN=(D1_ B3_ B5_ @llama B6_llama B1_ B2_ D2_ B4_sweep_ B4_qwen @qwen B6_qwen)
 
 if [ "${LIST_ONLY:-0}" = 1 ]; then
-  for p in "${BEFORE_ON_POLICY[@]}" B6_; do
+  for p in "${PLAN[@]}"; do
+    [[ "$p" == @* ]] && continue
     for r in $(python -m src.train --list "$p"); do want "$r" && echo "$r"; done
   done | tee /dev/stderr | wc -l
   exit
 fi
 
+FAILED=()
 run() {  # two attempts: a transient failure resumes from the last complete save
   for attempt in 1 2; do
     if python -m src.train --run "$1" $EVAL_FLAG ${MICRO_BATCH:+--micro_batch_size $MICRO_BATCH} \
@@ -53,17 +57,19 @@ run() {  # two attempts: a transient failure resumes from the last complete save
     fi
     echo "$(date '+%m-%d %H:%M') attempt $attempt failed: $1"
   done
-  echo "FAILED $1"; tail -25 "results/logs/$1.log"; exit 1
+  # Unattended: log it and move on rather than leave the GPU idle (and billing) until someone looks.
+  echo "FAILED $1"; tail -25 "results/logs/$1.log"; FAILED+=("$1")
 }
 
-for prefix in "${BEFORE_ON_POLICY[@]}"; do
-  for r in $(python -m src.train --list "$prefix"); do want "$r" && run "$r"; done
+for p in "${PLAN[@]}"; do
+  if [[ "$p" == @* ]]; then  # on-policy data: resumes a partial file; a complete one is left as is
+    key=${p#@}
+    want "B6_$key" || continue
+    python -m src.prepare_data --on_policy "$key" > "results/logs/on_policy_$key.log" 2>&1 \
+      && echo "$(date '+%m-%d %H:%M') on-policy data ready: $key" \
+      || { echo "FAILED on-policy data ($key)"; tail -25 "results/logs/on_policy_$key.log"; }
+    continue
+  fi
+  for r in $(python -m src.train --list "$p"); do want "$r" && run "$r"; done
 done
-for key in qwen llama; do  # resumes a partial file; a complete one is left as is
-  want "B6_$key" || continue
-  python -m src.prepare_data --on_policy "$key" > "results/logs/on_policy_$key.log" 2>&1 \
-    || { echo "FAILED on-policy data ($key)"; tail -25 "results/logs/on_policy_$key.log"; exit 1; }
-  echo "$(date '+%m-%d %H:%M') on-policy data ready: $key"
-done
-for r in $(python -m src.train --list B6_); do want "$r" && run "$r"; done
-echo "ALL SELECTED RUNS DONE${ONLY:+ (ONLY=$ONLY)}"
+echo "ALL SELECTED RUNS DONE${ONLY:+ (ONLY=$ONLY)}; failed: ${#FAILED[@]} ${FAILED[*]:-}"

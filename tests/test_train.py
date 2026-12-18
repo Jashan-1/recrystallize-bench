@@ -13,7 +13,7 @@ RUNS = expand(yaml.safe_load(Path("configs/experiments.yaml").read_text()))
 def test_run_matrix_matches_plan():
     blocks = Counter(r["block"] for r in RUNS.values())
     assert dict(blocks) == {"B1": 2, "B1_50k": 1, "B2": 12, "B3": 8, "B4_sweep": 24, "B4": 16, "B5": 16, "B6": 16,
-                            "D1_precision": 2, "D2_nowarmup": 3}
+                            "D1_precision": 6, "D2_nowarmup": 3}
     assert sum(1 for rid in RUNS if rid.startswith("B")) == 95
     assert RUNS["D1_precision_qwen2.5-0.5b_half_s0"]["master_weights"] == "half"
     assert RUNS["D2_nowarmup_qwen2.5-0.5b_s1"]["warmup_steps"] == 0

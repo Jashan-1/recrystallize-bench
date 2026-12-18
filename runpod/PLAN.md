@@ -55,6 +55,12 @@ The results are in the private HF dataset `Jashan1/recrystallize-results`, under
 
 **Consequence for the plan:** onset timing, which this paper measures, depends on fp16 vs bf16. The comparisons the paper makes should therefore use one precision. See the decision in "Who runs what".
 
+### Production sweep (decided 2026-12-18): everything on one Community RTX 4090, bf16
+- **104 runs:** the 95-run matrix, plus D1 ×6 (3 seeds × 2 arms) and D2 ×3, all with fp32 master weights and bf16 autocast. Colab's fp16 Qwen2.5 runs continue as a precision-robustness replicate.
+- **Order** (`runpod/run_plan.sh`): D1 → B3 → B5 → Llama on-policy data → B6 Llama → B1 → B2 → D2 → B4 sweep → B4 → Qwen on-policy data → B6 Qwen. The 4090-only results come first, so if the balance runs out, what's missing is only Qwen2.5 runs that Colab also covers.
+- **Launch:** `MICRO_BATCH=8 HF_RESULTS_REPO=Jashan1/recrystallize-results nohup bash runpod/run_plan.sh > results/logs/plan.log 2>&1 &`. A failed run is logged and skipped rather than stopping the plan.
+- **Pod:** Community Cloud RTX 4090 at $0.34/hr, 80 GB volume, hard stop 36 h (at most $12.24 of the $13.55 balance). If the host dies, recreate the pod (Secure Cloud at $0.89/hr if Community has no stock) and rerun the same command: finished runs are skipped (download `runs.jsonl` from the HF repo first), and a cut-off run resumes from its last save.
+
 ### Unlock criteria for the production sweep
 - D1 `fp32` tracks Colab B1 seed 0 (θ_sub, refusal and loss within seed-to-seed spread), or the difference is understood and reported.
 - The kernel gate either passes (fla on: about 2–6× faster Qwen3.5 runs) or fails (fla stays uninstalled, and Qwen3.5 runs on the slower reference path, which is budgeted).
