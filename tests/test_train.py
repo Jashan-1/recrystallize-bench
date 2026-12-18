@@ -55,3 +55,9 @@ def test_tuned_lr_picks_lowest_final_nll(tmp_path):
     target = next(r for r in RUNS.values() if r["block"] == "B4" and r["method"] == "lora" and r["rank"] == 4)
     assert tuned_lr(target, RUNS, tmp_path) == 1e-4
     assert all(r["eval"] == "nll_final" for r in sweep.values()) and target["eval"] == "full"
+
+
+def test_b5_qwen35_2b_micro_batch_pinned_without_changing_ids():
+    runs = expand(yaml.safe_load(Path("configs/experiments.yaml").read_text()))
+    assert runs["B5_qwen3.5-2b_rank64_midblock_s1"]["micro_batch_size"] == 4
+    assert runs["B5_qwen2.5-0.5b_rank64_midblock_s1"]["micro_batch_size"] == 16

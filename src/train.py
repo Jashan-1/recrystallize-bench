@@ -51,7 +51,7 @@ def expand(cfg: dict) -> dict[str, dict]:
             for key, value in zip(grid, combo):
                 items = value if isinstance(value, dict) else {key: value}
                 run.update(items)
-                tokens += [_token(k, v) for k, v in items.items() if k != "model"]
+                tokens += [_token(k, v) for k, v in items.items() if k not in ("model", "micro_batch_size")]
             for seed in spec.get("seeds", [0]):
                 run_id = "_".join([block, run["model"], *filter(None, tokens), f"s{seed}"])
                 assert run_id not in runs, f"duplicate run id {run_id}"
@@ -205,7 +205,7 @@ def main() -> None:
     ap.add_argument("--list", nargs="?", const="", metavar="PREFIX")
     ap.add_argument("--dry_run", action="store_true")
     ap.add_argument("--fast_eval", action="store_true")
-    ap.add_argument("--micro_batch_size", type=int, help="override to fit memory; effective batch stays 16")
+    ap.add_argument("--micro_batch_size", type=int, help="cap to fit memory; effective batch stays 16")
     ap.add_argument("--config", default="configs/experiments.yaml")
     args = ap.parse_args()
     runs = expand(yaml.safe_load(Path(args.config).read_text()))
@@ -216,7 +216,7 @@ def main() -> None:
         ap.error(f"unknown --run {args.run!r}; see --list")
     run = dict(runs[args.run])
     if args.micro_batch_size:
-        run["micro_batch_size"] = args.micro_batch_size
+        run["micro_batch_size"] = min(run["micro_batch_size"], args.micro_batch_size)  # a cap: never above the config
     train(args.run, run, runs, args.dry_run, args.fast_eval)
 
 
