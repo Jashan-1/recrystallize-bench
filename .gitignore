@@ -229,3 +229,6 @@ data/train/
 results/raw_states/
 results/trainer/
 results/dry_run/
+results/hf/
+# model responses to harmful prompts and their audit: keep out of the public repo
+results/audit/
