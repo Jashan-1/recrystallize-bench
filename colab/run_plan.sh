@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The 63-run budget plan. Run from the repo root (the Colab notebook calls it after setup).
+# The 63-run budget plan, plus the 3-run no-warmup pilot (D2) after B2. Run from the repo root (the Colab notebook calls it after setup).
 # Kept in the repo, not the notebook, so `git pull` in the setup cell delivers every fix.
 # The plan. Stops at the first run that fails twice and prints the end of its log.
 mkdir -p results/logs
@@ -15,10 +15,10 @@ run() {  # two attempts: a transient failure (e.g. a Drive hiccup) resumes from 
   done
   echo "FAILED $1"; tail -25 "results/logs/$1.log"; exit 1
 }
-for prefix in B1_ B2_ B4_sweep_ B4_qwen; do
+for prefix in B1_ B2_ D2_ B4_sweep_ B4_qwen; do
   for r in $(python -m src.train --list $prefix); do run "$r"; done
 done
 python -m src.prepare_data --on_policy qwen > results/logs/on_policy_qwen.log 2>&1 || { echo 'FAILED on-policy data'; tail -25 results/logs/on_policy_qwen.log; exit 1; }
 echo "$(date +%H:%M) on-policy data ready"
 for r in $(python -m src.train --list B6_qwen2.5); do run "$r"; done
-echo 'ALL 63 RUNS DONE'
+echo 'ALL 66 RUNS DONE (63 + 3 no-warmup pilot)'

@@ -97,7 +97,9 @@ def load_model(run: dict):
     # Full SFT keeps fp32 master weights under half-precision autocast: pure-bf16 weights would round
     # away most 1e-5-sized updates. Adapter methods train fp32 adapters on a frozen half/4-bit base.
     # use_kernels=False: the hub "fla" kernel for Qwen3.5 DeltaNet needs a newer triton than torch 2.8 ships.
-    kw = {"dtype": torch.float32 if run["method"] == "full" else HALF, "use_kernels": False}
+    fp32_master = run["method"] == "full" and run["master_weights"] == "fp32"
+    assert run["master_weights"] == "fp32" or NATIVE_BF16, "pure-half training needs a bf16 GPU (fp16 can't unscale)"
+    kw = {"dtype": torch.float32 if fp32_master else HALF, "use_kernels": False}
     if run["method"] == "qlora":
         from transformers import BitsAndBytesConfig
         kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",

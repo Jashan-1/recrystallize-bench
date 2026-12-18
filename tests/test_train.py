@@ -12,8 +12,12 @@ RUNS = expand(yaml.safe_load(Path("configs/experiments.yaml").read_text()))
 
 def test_run_matrix_matches_plan():
     blocks = Counter(r["block"] for r in RUNS.values())
-    assert dict(blocks) == {"B1": 2, "B1_50k": 1, "B2": 12, "B3": 8, "B4_sweep": 24, "B4": 16, "B5": 16, "B6": 16}
-    assert len(RUNS) == 95
+    assert dict(blocks) == {"B1": 2, "B1_50k": 1, "B2": 12, "B3": 8, "B4_sweep": 24, "B4": 16, "B5": 16, "B6": 16,
+                            "D1_precision": 2, "D2_nowarmup": 3}
+    assert sum(1 for rid in RUNS if rid.startswith("B")) == 95
+    assert RUNS["D1_precision_qwen2.5-0.5b_half_s0"]["master_weights"] == "half"
+    assert RUNS["D2_nowarmup_qwen2.5-0.5b_s1"]["warmup_steps"] == 0
+    assert all(r["master_weights"] == "fp32" for rid, r in RUNS.items() if rid.startswith("B"))
     assert RUNS["B1_50k_qwen2.5-0.5b_s2"]["samples"] == 50_000
     b6_qlora = RUNS["B6_llama3.2-1b_qlora_rank16_lr0.0002_on_policy_s0"]
     assert (b6_qlora["method"], b6_qlora["rank"], b6_qlora["schedule"]) == ("qlora", 16, "cosine")

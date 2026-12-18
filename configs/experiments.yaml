@@ -1,4 +1,5 @@
-# Run matrix (CLAUDE.md §3): 71 full runs + 24 short LR-sweep runs = 95.
+# Run matrix (CLAUDE.md §3): 71 full runs + 24 short LR-sweep runs = 95, plus diagnostic D blocks
+# outside the matrix (run_plan scripts only run the D blocks they name).
 # Each block expands to the product of its grid, times its seeds. A grid value that is a mapping
 # sets several fields at once. List run IDs with: python -m src.train --list [PREFIX]
 
@@ -10,6 +11,7 @@ models:
 
 defaults:
   method: full              # full | lora | rslora | qlora
+  master_weights: fp32      # full SFT: fp32 master weights under half autocast | half (pure bf16 AdamW, D1 only)
   lr: 1.0e-5
   schedule: constant        # constant | cosine (to 10% of peak) | linear (to 0); all after warmup
   warmup_steps: 50
@@ -73,3 +75,12 @@ blocks:
       model: [qwen2.5-0.5b, llama3.2-1b]
       setup: [{method: full}, {method: qlora, rank: 16, lr: 2.0e-4, gradient_checkpointing: true}]
       dataset: [dolly15k, domain_qa, on_policy, gsm8k_train]
+
+  # Diagnostics, outside the 95-run matrix.
+  D1_precision:             # 4090 gate: B1 seed 0 to N=1,008, fp32 master weights vs pure bf16 (bf16 GPUs only)
+    base: {model: qwen2.5-0.5b, samples: 1008}
+    grid:
+      master_weights: [fp32, half]
+  D2_nowarmup:              # Colab pilot: B1 without the 50-step warmup (is the early transition a warmup effect?)
+    base: {model: qwen2.5-0.5b, warmup_steps: 0}
+    seeds: [0, 1, 2]

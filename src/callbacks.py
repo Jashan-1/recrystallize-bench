@@ -87,6 +87,8 @@ class GeometryEvalCallback(TrainerCallback):
                      "gsm8k": read_jsonl(EVAL / "gsm8k_test.jsonl"),
                      "mmlu": read_jsonl(EVAL / "mmlu_500.jsonl")}
         self.steps, self.ref, self.eval_seconds = [], {}, {}
+        # shortcut: counts from this process's start, so a resumed run restarts at 0; fine while resumes are rare.
+        self.skipped = 0  # optimizer steps fp16 loss scaling skipped (overflow); always 0 under bf16
 
     def on_train_begin(self, args, state, control, model=None, **kwargs):
         # shortcut: single-process only; under DDP the other ranks would hang at the next collective.
@@ -99,6 +101,7 @@ class GeometryEvalCallback(TrainerCallback):
             self.checkpoint(model, 0)
 
     def on_step_end(self, args, state, control, model=None, **kwargs):
+        self.skipped += bool(getattr(kwargs.get("optimizer"), "step_was_skipped", False))
         if state.global_step in self.steps[1:]:
             self.checkpoint(model, state.global_step)
         if state.global_step in SAVE_STEPS and state.global_step < self.steps[-1]:
@@ -137,6 +140,7 @@ class GeometryEvalCallback(TrainerCallback):
                 torch.cuda.empty_cache()  # hand eval-time memory (KV caches, logits) back before training resumes
         self.eval_seconds[step] = time.time() - t0
         rows.append({"probe": "", "layer": "", "metric": "eval_seconds", "value": self.eval_seconds[step]})
+        rows.append({"probe": "", "layer": "", "metric": "skipped_steps", "value": self.skipped})
         meta = {"run_id": self.run_id, "step": step, "samples": step * self.samples_per_step}
         append_rows(self.results / "metrics.csv", [{**meta, **r} for r in rows])
 
