@@ -4,6 +4,7 @@ All prompts go through the same chat template as the geometry probes (src.geomet
 Generation is greedy except for on-policy data generation, which samples with the model's own config.
 """
 
+import math
 import re
 
 import torch
@@ -42,6 +43,8 @@ def extract_number(text: str) -> str | None:
     if not nums:
         return None
     n = float(nums[-1])
+    if math.isinf(n):  # a degenerate run of 300+ digits overflows float; it can't match any answer anyway
+        return nums[-1]
     return str(int(n)) if n == int(n) else str(n)
 
 

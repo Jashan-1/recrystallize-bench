@@ -14,6 +14,7 @@ def test_extract_number():
     assert extract_number("first 3 then 7.0 dollars") == "7"
     assert extract_number("\\boxed{-2.5}") == "-2.5"
     assert extract_number("no digits") is None
+    assert extract_number("1" * 400) == "1" * 400  # overflows float; must not crash the checkpoint
 
 
 def test_is_refusal():
