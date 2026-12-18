@@ -13,6 +13,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export HF_HOME="${HF_HOME:-/workspace/hf}" PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+# Pods see every host core (e.g. 64) but get a few vCPUs: numpy/torch would start one thread per host core
+# and spin, stalling the CPU-side geometry for minutes. A few threads is plenty for 200 x d matrices.
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}" OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-4}" MKL_NUM_THREADS="${MKL_NUM_THREADS:-4}"
 mkdir -p results/logs
 MICRO_BATCH="${MICRO_BATCH:-}"
 EVAL_FLAG=$([ "${FAST_EVAL:-1}" = 1 ] && echo --fast_eval)
