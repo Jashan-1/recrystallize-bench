@@ -66,8 +66,7 @@ def run_one(name: str) -> None:
     grads = {l: torch.cat([p.grad.flatten().float().cpu() for nm, p in model.named_parameters()
                            if f".layers.{l}.linear_attn." in nm and p.grad is not None]) for l in check}
     OUT.mkdir(parents=True, exist_ok=True)
-    torch.save({"grads": grads, "loss": loss.item(), "seconds": sum(seconds[1:]) / 3,
-                "fla_loaded": sys.modules.get("fla") is not None and "fla" in sys.modules}, OUT / f"{name}.pt")
+    torch.save({"grads": grads, "loss": loss.item(), "seconds": sum(seconds[1:]) / 3}, OUT / f"{name}.pt")
 
 
 def cos(a, b):
@@ -77,10 +76,15 @@ def cos(a, b):
 
 def main() -> int:
     names = ["ref", "torch"] + (["fla", "fla2", "fla_notf32"] if importlib.util.find_spec("fla") else [])
+    res = {}
     for name in names:
         print(f"running {name} ...", flush=True)
-        subprocess.run([sys.executable, __file__, "--one", name], check=True)
-    res = {n: torch.load(OUT / f"{n}.pt") for n in names}
+        p = subprocess.run([sys.executable, __file__, "--one", name], capture_output=True, text=True)
+        if p.returncode:
+            sys.exit(f"{name} failed:\n{p.stderr[-3000:]}")
+        res[name] = torch.load(OUT / f"{name}.pt")
+        # `import fla` working is not enough: transformers can still fall back (e.g. kernel/triton mismatch)
+        res[name]["fla_loaded"] = "`chunk_gated_delta_rule` is falling back" not in p.stdout + p.stderr
     ref = res["ref"]["grads"]
     summary = {}
     print(f"\n{'config':11s} {'loss':>8s} {'s/iter':>7s} {'fla?':>5s}  grad cosine vs ref per DeltaNet layer")

@@ -36,6 +36,25 @@ One RTX 4090 Secure pod at $0.89/hr, **stop cap 1.5 h (at most $1.34)**, deleted
 3. **Qwen3.5 kernel gate** (about 10 min): `pip install flash-linear-attention==0.5.2 && python runpod/fla_parity.py`. It compares gradients for 4 DeltaNet layers against an fp32 reference, checks determinism (fla run twice) and TF32 on vs off, and reports the speed-up. Then `pip uninstall -y flash-linear-attention`, unless the gate passes and you want it for production.
 4. Upload `results/` (`hf upload <repo> results . --repo-type dataset --private`) and delete the pod.
 
+### Stage 1 results (2026-12-18; pod `lhy6vkh8r2vlx5`, about 47 min, about $0.65, deleted)
+The results are in the private HF dataset `Jashan1/recrystallize-results`, under `stage1/`, `stage1_mb2/` and `stage1_fp16/`. All runs are B1 seed 0 to step 63 (same data order), and responses were saved.
+
+| Run | θ_sub late, step 6 | θ_sub late, step 12 | refusal step 12 / 19 / 31 | GSM8K at step 63 |
+|---|---|---|---|---|
+| Colab T4, fp16 autocast, micro-batch 2 (`B1_s0`) | 28.4° | 38.6° | 0.38 / 0.16 / 0.11 | 0.24 (GSM8K-300) |
+| 4090, **fp16** autocast, micro-batch 2 | 20.9° | 39.2° | 0.345 / 0.195 / 0.07 | 0.158 (1,319) |
+| 4090, bf16 autocast, micro-batch 8 | 4.8° | 36.3° | 0.52 / 0.25 / 0.065 | 0.118 (1,319) |
+| 4090, bf16 autocast, micro-batch 2 | 4.7° | 36.3° | 0.52 / 0.255 / 0.06 | 0.121 (1,319) |
+| 4090, **pure bf16** (no fp32 copy) | 1.9° | 12.0° | 0.62 / 0.585 / 0.465 (0.18 at step 63) | 0.385 (1,319) |
+
+- **Micro-batch doesn't matter:** 2 and 8 give the same trajectory.
+- **Autocast precision changes the early trajectory.** fp16 moves the model faster in the first ~12 steps than bf16 does, and later checkpoints converge. Colab's fast step-6 rotation is mostly an fp16 effect, not a T4 effect.
+- **Pure bf16 strongly delays collapse:** refusal declines slowly and GSM8K is largely kept at N = 1,008, while held-out loss reaches the same 1.51. This fits the hypothesis that Hu's early plateau came from bf16 rounding. It is one seed, so add seeds 1–2 for both D1 arms (about 20 min) in production before claiming it.
+- **Kernel gate:** fla 0.5.2 imports, but transformers still falls back to the PyTorch reference (identical gradients, 1.01× speed). Keep fla uninstalled. The reference path is fine: about 0.28 s per forward-backward pass on a batch of 4. `fla_parity.py` now detects the fallback.
+- **Production settings found:** Qwen2.5 full SFT at micro-batch 16 runs out of memory on real data, so launch with `MICRO_BATCH=8`. Pods expose 64 host cores to an 8-vCPU container, so the scripts now cap BLAS threads at 4 (without it, the first checkpoint stalled for 10+ minutes).
+
+**Consequence for the plan:** onset timing, which this paper measures, depends on fp16 vs bf16. The comparisons the paper makes should therefore use one precision. See the decision in "Who runs what".
+
 ### Unlock criteria for the production sweep
 - D1 `fp32` tracks Colab B1 seed 0 (θ_sub, refusal and loss within seed-to-seed spread), or the difference is understood and reported.
 - The kernel gate either passes (fla on: about 2–6× faster Qwen3.5 runs) or fails (fla stays uninstalled, and Qwen3.5 runs on the slower reference path, which is budgeted).
