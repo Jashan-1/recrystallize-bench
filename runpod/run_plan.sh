@@ -10,6 +10,7 @@
 #   LIST_ONLY=1     print the planned runs and exit
 #   ONLY="B3_ B5_ B6_llama"   run only the runs whose id starts with one of these (default: all 95)
 #   HF_RESULTS_REPO=user/name  after each run, upload its results to this private HF dataset repo
+#   PRUNE_AFTER_UPLOAD=1       then delete that run's local raw_states (the HF copy stays) to fit a small volume
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export HF_HOME="${HF_HOME:-/workspace/hf}" PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
@@ -30,7 +31,8 @@ upload() {  # the pod's disk is the only copy until this succeeds; a failed uplo
   hf upload "$HF_RESULTS_REPO" results . --repo-type dataset --private --commit-message "$1" \
     --include "raw_states/$1/*" --include "responses/$1/*" --include "logs/$1.log" \
     --include metrics.csv --include runs.jsonl --include logs/plan.log \
-    > /dev/null 2>> results/logs/upload.log || echo "$(date '+%m-%d %H:%M') WARNING upload failed: $1 (see results/logs/upload.log)"
+    > /dev/null 2>> results/logs/upload.log || { echo "$(date '+%m-%d %H:%M') WARNING upload failed: $1 (see results/logs/upload.log)"; return; }
+  [ "${PRUNE_AFTER_UPLOAD:-0}" = 1 ] && rm -rf "results/raw_states/$1"
 }
 # Runs only this GPU does come first (if the money runs out, those results are already uploaded); the
 # Qwen2.5 blocks Colab also covers in fp16 come last. @key builds that model's on-policy data, which its B6
