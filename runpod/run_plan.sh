@@ -49,6 +49,9 @@ fi
 
 FAILED=()
 run() {  # two attempts: a transient failure resumes from the last complete save
+  # A broken GPU host fails every run in seconds; stop instead of marking the whole plan FAILED.
+  python -c "import torch, sys; sys.exit(not torch.cuda.is_available())" 2>/dev/null \
+    || { echo "$(date '+%m-%d %H:%M') CUDA unavailable before $1: stopping (broken GPU host? recreate the pod)"; exit 3; }
   for attempt in 1 2; do
     if python -m src.train --run "$1" $EVAL_FLAG ${MICRO_BATCH:+--micro_batch_size $MICRO_BATCH} \
          >> "results/logs/$1.log" 2>&1; then
