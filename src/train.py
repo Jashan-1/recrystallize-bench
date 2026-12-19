@@ -52,6 +52,9 @@ def expand(cfg: dict) -> dict[str, dict]:
                 items = value if isinstance(value, dict) else {key: value}
                 run.update(items)
                 tokens += [_token(k, v) for k, v in items.items() if k not in ("model", "micro_batch_size")]
+            for o in spec.get("overrides", []):  # settings for matching runs, kept out of the run id
+                if all(run.get(k) == v for k, v in o["match"].items()):
+                    run.update(o["set"])
             for seed in spec.get("seeds", [0]):
                 run_id = "_".join([block, run["model"], *filter(None, tokens), f"s{seed}"])
                 assert run_id not in runs, f"duplicate run id {run_id}"

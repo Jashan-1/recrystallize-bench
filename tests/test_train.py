@@ -61,3 +61,11 @@ def test_b5_qwen35_2b_micro_batch_pinned_without_changing_ids():
     runs = expand(yaml.safe_load(Path("configs/experiments.yaml").read_text()))
     assert runs["B5_qwen3.5-2b_rank64_midblock_s1"]["micro_batch_size"] == 4
     assert runs["B5_qwen2.5-0.5b_rank64_midblock_s1"]["micro_batch_size"] == 16
+
+
+def test_b6_llama_full_uses_b3_memory_recipe_without_changing_ids():
+    runs = expand(yaml.safe_load(Path("configs/experiments.yaml").read_text()))
+    full = runs["B6_llama3.2-1b_full_dolly15k_s0"]
+    assert (full["optim"], full["gradient_checkpointing"], full["micro_batch_size"]) == ("adamw_bnb_8bit", True, 4)
+    assert runs["B6_llama3.2-1b_qlora_rank16_lr0.0002_dolly15k_s0"]["optim"] == "adamw_torch"
+    assert runs["B6_qwen2.5-0.5b_full_dolly15k_s0"]["optim"] == "adamw_torch"

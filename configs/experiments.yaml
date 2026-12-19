@@ -75,6 +75,9 @@ blocks:
       model: [qwen2.5-0.5b, llama3.2-1b]
       setup: [{method: full}, {method: qlora, rank: 16, lr: 2.0e-4, gradient_checkpointing: true}]
       dataset: [dolly15k, domain_qa, on_policy, gsm8k_train]
+    overrides:  # Llama full SFT needs B3's memory recipe: fp32 AdamW states alone are ~20 GB at 1.24B params
+      - match: {model: llama3.2-1b, method: full}
+        set: {optim: adamw_bnb_8bit, gradient_checkpointing: true, micro_batch_size: 4}
 
   # Diagnostics, outside the 95-run matrix.
   D1_precision:             # B1 to N=1,008, fp32 master weights vs pure bf16 (bf16 GPUs only); 3 seeds
